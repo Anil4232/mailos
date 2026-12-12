@@ -19,6 +19,10 @@ import { MetricsBar } from './components/MetricsBar';
 import { EmailQueue } from './components/EmailQueue';
 import { ApprovalCard } from './components/ApprovalCard';
 
+type ScopedEmail = TriagedEmail & {
+  recipient_email?: string | null;
+};
+
 const INGEST_URL =
   import.meta.env.VITE_INGEST_FUNCTION_URL ||
   'https://vadawfvauihekuxkptmy.supabase.co/functions/v1/ingest-email';
@@ -27,7 +31,7 @@ const APPROVED_LEDGER_URL =
   import.meta.env.VITE_APPROVED_LEDGER_URL ||
   'https://docs.google.com/spreadsheets/d/1ZRnm1eVjcOtARuFydWonX7ZO4f7357YijdV2G-9pvlk/edit?gid=0#gid=0';
 
-const isQuickAttention = (email: TriagedEmail): boolean => {
+const isQuickAttention = (email: ScopedEmail): boolean => {
   const urgency = (email.urgency || '').toUpperCase();
   return (
     email.status === 'pending_approval' ||
@@ -36,7 +40,7 @@ const isQuickAttention = (email: TriagedEmail): boolean => {
   );
 };
 
-const priorityScore = (email: TriagedEmail): number => {
+const priorityScore = (email: ScopedEmail): number => {
   const urgency = (email.urgency || '').toUpperCase();
   let score = 0;
   if (email.status === 'pending_approval') score += 100;
@@ -49,7 +53,7 @@ const priorityScore = (email: TriagedEmail): number => {
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [emails, setEmails] = useState<TriagedEmail[]>([]);
+  const [emails, setEmails] = useState<ScopedEmail[]>([]);
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
   const [isSafeFailMode, setIsSafeFailMode] = useState(false);
@@ -58,7 +62,7 @@ export function App() {
 
   const userEmail = session?.user?.email ?? null;
 
-  const sortByAttention = useCallback((rows: TriagedEmail[]) => {
+  const sortByAttention = useCallback((rows: ScopedEmail[]) => {
     return [...rows].sort((a, b) => {
       const diff = priorityScore(b) - priorityScore(a);
       if (diff !== 0) return diff;
@@ -87,7 +91,7 @@ export function App() {
       return;
     }
 
-    const sorted = sortByAttention((data as TriagedEmail[]) || []);
+    const sorted = sortByAttention((data as ScopedEmail[]) || []);
     setEmails(sorted);
     setSelectedEmailId((prev) =>
       prev && sorted.some((item) => item.id === prev)
@@ -120,10 +124,10 @@ export function App() {
     }
 
     if (isSafeFailMode) {
-      const scopedMocks = sortByAttention(
+      const scopedMocks: ScopedEmail[] = sortByAttention(
         mockEmails.map((m) => ({
           ...m,
-          recipient_email: userEmail || m.recipient_email,
+          recipient_email: userEmail,
         }))
       );
       setEmails(scopedMocks);
@@ -198,7 +202,7 @@ export function App() {
 
     try {
       if (isSafeFailMode) {
-        const fallbackRows: TriagedEmail[] = sampleIncoming.map((item, idx) => ({
+        const fallbackRows: ScopedEmail[] = sampleIncoming.map((item, idx) => ({
           id: `mock-${Date.now()}-${idx}`,
           created_at: new Date().toISOString(),
           recipient_email: userEmail,
@@ -221,7 +225,7 @@ export function App() {
             idx === 0
               ? { invoice: 'INV-9042', amount: '$1,420.00' }
               : { seats: 120, client: 'enterprise-client.com' },
-        }));
+        })) as ScopedEmail[];
         setEmails((prev) => sortByAttention([...fallbackRows, ...prev]));
         setSelectedEmailId(fallbackRows[0].id);
       } else {
@@ -290,7 +294,6 @@ export function App() {
       return;
     }
 
-    // Notify Discord when an action is approved
     if (newStatus === 'approved' && targetEmail) {
       fetch(INGEST_URL, {
         method: 'POST',
@@ -421,7 +424,6 @@ export function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-6 space-y-6">
         <MetricsBar emails={emails} />
 
-        {/* Quick Attention Spotlight Strip */}
         {quickAttentionEmails.length > 0 && (
           <section className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-4 space-y-3">
             <div className="flex items-center justify-between">
@@ -465,7 +467,6 @@ export function App() {
           </section>
         )}
 
-        {/* Organized Category Tabs */}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 mr-1">
             <Layers className="w-3.5 h-3.5" />
