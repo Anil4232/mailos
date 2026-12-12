@@ -44,14 +44,10 @@ const urgencyRank = (urgency?: string): number => {
   }
 };
 
-const isQuickAttention = (email: ScopedEmail): boolean => {
-  const rank = urgencyRank(email.urgency_score);
-  return (
-    email.status === 'pending_approval' ||
-    rank >= 3 ||
-    email.action_tag === 'flag_VIP'
-  );
-};
+const isQuickAttention = (email: ScopedEmail): boolean =>
+  email.status === 'pending_approval' ||
+  urgencyRank(email.urgency_score) >= 3 ||
+  email.action_tag === 'flag_VIP';
 
 const priorityScore = (email: ScopedEmail): number => {
   let score = urgencyRank(email.urgency_score) * 15;
@@ -97,7 +93,6 @@ export function App() {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching emails:', error);
       setStatusBanner(`Could not load emails: ${error.message}`);
       return;
     }
@@ -152,14 +147,8 @@ export function App() {
       .channel(`emails-feed-${userEmail}`)
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'emails',
-        },
-        () => {
-          loadLiveEmails();
-        }
+        { event: '*', schema: 'public', table: 'emails' },
+        () => loadLiveEmails()
       )
       .subscribe();
 
@@ -247,8 +236,7 @@ export function App() {
             body: JSON.stringify(item),
           });
           if (!res.ok) {
-            const errBody = await res.text();
-            throw new Error(`Ingest failed (${res.status}): ${errBody}`);
+            throw new Error(`Ingest failed (${res.status}): ${await res.text()}`);
           }
         }
         await loadLiveEmails();
