@@ -30,6 +30,7 @@ import { LoginScreen } from './components/LoginScreen';
 
 type ScopedEmail = TriagedEmail & {
   recipient_email?: string | null;
+  message_id?: string | null;
 };
 
 type SidebarSection =
