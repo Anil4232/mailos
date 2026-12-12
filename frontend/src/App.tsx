@@ -19,9 +19,7 @@ import { MetricsBar } from './components/MetricsBar';
 import { EmailQueue } from './components/EmailQueue';
 import { ApprovalCard } from './components/ApprovalCard';
 
-type ScopedEmail = TriagedEmail & {
-  recipient_email?: string | null;
-};
+type ScopedEmail = TriagedEmail & { recipient_email?: string | null };
 
 const INGEST_URL =
   import.meta.env.VITE_INGEST_FUNCTION_URL ||
@@ -31,31 +29,18 @@ const APPROVED_LEDGER_URL =
   import.meta.env.VITE_APPROVED_LEDGER_URL ||
   'https://docs.google.com/spreadsheets/d/1ZRnm1eVjcOtARuFydWonX7ZO4f7357YijdV2G-9pvlk/edit?gid=0#gid=0';
 
-const urgencyRank = (urgency?: string): number => {
-  switch ((urgency || '').toUpperCase()) {
-    case 'CRITICAL':
-      return 4;
-    case 'HIGH':
-      return 3;
-    case 'MEDIUM':
-      return 2;
-    default:
-      return 1;
-  }
-};
+const urgencyRank = (u?: string): number =>
+  u === 'CRITICAL' ? 4 : u === 'HIGH' ? 3 : u === 'MEDIUM' ? 2 : 1;
 
-const isQuickAttention = (email: ScopedEmail): boolean =>
-  email.status === 'pending_approval' ||
-  urgencyRank(email.urgency_score) >= 3 ||
-  email.action_tag === 'flag_VIP';
+const isQuickAttention = (e: ScopedEmail): boolean =>
+  e.status === 'pending_approval' ||
+  urgencyRank(e.urgency_score) >= 3 ||
+  e.action_tag === 'flag_VIP';
 
-const priorityScore = (email: ScopedEmail): number => {
-  let score = urgencyRank(email.urgency_score) * 15;
-  if (email.status === 'pending_approval') score += 100;
-  if (email.action_tag === 'flag_VIP') score += 40;
-  if (email.action_tag === 'auto_draft') score += 20;
-  return score;
-};
+const priorityScore = (e: ScopedEmail): number =>
+  urgencyRank(e.urgency_score) * 15 +
+  (e.status === 'pending_approval' ? 100 : 0) +
+  (e.action_tag === 'flag_VIP' ? 40 : e.action_tag === 'auto_draft' ? 20 : 0);
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -69,23 +54,22 @@ export function App() {
 
   const userEmail = session?.user?.email ?? null;
 
-  const sortByAttention = useCallback((rows: ScopedEmail[]) => {
-    return [...rows].sort((a, b) => {
-      const diff = priorityScore(b) - priorityScore(a);
-      if (diff !== 0) return diff;
-      return (
-        new Date(b.created_at || 0).getTime() -
-        new Date(a.created_at || 0).getTime()
-      );
-    });
-  }, []);
+  const sortByAttention = useCallback(
+    (rows: ScopedEmail[]) =>
+      [...rows].sort(
+        (a, b) =>
+          priorityScore(b) - priorityScore(a) ||
+          new Date(b.created_at || 0).getTime() -
+            new Date(a.created_at || 0).getTime()
+      ),
+    []
+  );
 
   const loadLiveEmails = useCallback(async () => {
     if (!userEmail) {
       setEmails([]);
       return;
     }
-
     const { data, error } = await supabase
       .from('emails')
       .select('*')
@@ -96,7 +80,6 @@ export function App() {
       setStatusBanner(`Could not load emails: ${error.message}`);
       return;
     }
-
     const sorted = sortByAttention((data as ScopedEmail[]) || []);
     setEmails(sorted);
     setSelectedEmailId((prev) =>
@@ -111,14 +94,12 @@ export function App() {
       setSession(data.session);
       setAuthChecking(false);
     });
-
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthChecking(false);
     });
-
     return () => subscription.unsubscribe();
   }, []);
 
@@ -128,9 +109,8 @@ export function App() {
       setSelectedEmailId(null);
       return;
     }
-
     if (isSafeFailMode) {
-      const scopedMocks: ScopedEmail[] = sortByAttention(
+      const scopedMocks = sortByAttention(
         mockEmails.map((m) => ({
           ...m,
           recipient_email: userEmail || 'demo@mailos.ai',
@@ -140,9 +120,7 @@ export function App() {
       setSelectedEmailId(scopedMocks[0]?.id ?? null);
       return;
     }
-
     loadLiveEmails();
-
     const channel = supabase
       .channel(`emails-feed-${userEmail}`)
       .on(
@@ -151,7 +129,6 @@ export function App() {
         () => loadLiveEmails()
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
@@ -164,9 +141,7 @@ export function App() {
 
   const categories = useMemo(() => {
     const unique = new Set<string>();
-    emails.forEach((e) => {
-      if (e.category) unique.add(e.category);
-    });
+    emails.forEach((e) => e.category && unique.add(e.category));
     return ['ALL', 'QUICK_ATTENTION', ...Array.from(unique)];
   }, [emails]);
 
@@ -182,21 +157,20 @@ export function App() {
     const activeEmail = userEmail || 'demo@mailos.ai';
     setSimulatingBatch(true);
     setStatusBanner(null);
-
     const sampleIncoming = [
       {
         message_id: `sim-${Date.now()}-1`,
         recipient_email: activeEmail,
         sender: 'billing@cloudinfra.io',
         subject: 'Invoice #INV-9042 Overdue — Production Cluster Suspension Notice',
-        body: 'Hi Team, Invoice #INV-9042 for $1,420.00 is 5 days past due. Please confirm payment today to avoid interruption.',
+        body: 'Invoice #INV-9042 for $1,420.00 is 5 days past due. Please confirm payment today.',
       },
       {
         message_id: `sim-${Date.now()}-2`,
         recipient_email: activeEmail,
         sender: 'priya.sharma@enterprise-client.com',
         subject: 'Enterprise Renewal & Seat Expansion (120 Seats)',
-        body: 'Hello, we are ready to renew our annual contract and add 40 seats starting next month. Can you send the updated quote?',
+        body: 'We are ready to renew our annual contract and add 40 seats starting next month.',
       },
     ];
 
@@ -219,8 +193,8 @@ export function App() {
               : 'High-value enterprise renewal and seat expansion request.',
           suggested_reply:
             idx === 0
-              ? 'Hi Billing Team, thank you for the reminder. We are processing Invoice #INV-9042 today and will share confirmation shortly.'
-              : 'Hi Priya, thank you for reaching out! We would be happy to prepare the updated quote for 120 seats and send it over today.',
+              ? 'Hi Billing Team, we are processing Invoice #INV-9042 today and will share confirmation shortly.'
+              : 'Hi Priya, we would be happy to prepare the updated quote for 120 seats today.',
           extracted_entities:
             idx === 0
               ? { invoice: 'INV-9042', amount: '$1,420.00' }
@@ -235,9 +209,7 @@ export function App() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(item),
           });
-          if (!res.ok) {
-            throw new Error(`Ingest failed (${res.status}): ${await res.text()}`);
-          }
+          if (!res.ok) throw new Error(`Ingest failed (${res.status})`);
         }
         await loadLiveEmails();
       }
@@ -259,7 +231,6 @@ export function App() {
     editedReply?: string
   ) => {
     const targetEmail = emails.find((e) => e.id === id);
-
     setEmails((prev) =>
       sortByAttention(
         prev.map((email) =>
@@ -273,17 +244,14 @@ export function App() {
         )
       )
     );
-
     if (isSafeFailMode || !userEmail) return;
 
-    const updatePayload: Record<string, string> = { status: newStatus };
-    if (editedReply !== undefined) {
-      updatePayload.suggested_reply = editedReply;
-    }
+    const payload: Record<string, string> = { status: newStatus };
+    if (editedReply !== undefined) payload.suggested_reply = editedReply;
 
     const { error } = await supabase
       .from('emails')
-      .update(updatePayload)
+      .update(payload)
       .eq('id', id)
       .eq('recipient_email', userEmail);
 
@@ -439,7 +407,6 @@ export function App() {
                 Prioritized automatically on sign-in
               </span>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {quickAttentionEmails.slice(0, 3).map((item) => (
                 <button
@@ -467,3 +434,65 @@ export function App() {
                   </p>
                 </button>
               ))}
+            </div>
+          </section>
+        )}
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 mr-1">
+            <Layers className="w-3.5 h-3.5" />
+            Organized Views:
+          </span>
+          {categories.map((cat) => {
+            const label =
+              cat === 'ALL'
+                ? `All (${emails.length})`
+                : cat === 'QUICK_ATTENTION'
+                ? `Quick Attention (${quickAttentionEmails.length})`
+                : `${cat} (${
+                    emails.filter(
+                      (e) =>
+                        (e.category || '').toLowerCase() === cat.toLowerCase()
+                    ).length
+                  })`;
+            const isActive = activeFilter === cat;
+            return (
+              <button
+                key={cat}
+                onClick={() => setActiveFilter(cat)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-500'
+                    : 'bg-slate-900/70 text-slate-300 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5">
+            <EmailQueue
+              emails={filteredEmails}
+              selectedId={selectedEmail?.id ?? null}
+              onSelect={(email) => setSelectedEmailId(email.id)}
+            />
+          </div>
+          <div className="lg:col-span-7">
+            <ApprovalCard
+              email={selectedEmail}
+              onApprove={(id, editedReply) =>
+                handleUpdateStatus(id, 'approved', editedReply)
+              }
+              onReject={(id) => handleUpdateStatus(id, 'rejected')}
+            />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;
