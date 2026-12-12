@@ -32,21 +32,18 @@ const APPROVED_LEDGER_URL =
   'https://docs.google.com/spreadsheets/d/1ZRnm1eVjcOtARuFydWonX7ZO4f7357YijdV2G-9pvlk/edit?gid=0#gid=0';
 
 const isQuickAttention = (email: ScopedEmail): boolean => {
-  const urgency = (email.urgency || '').toUpperCase();
   return (
     email.status === 'pending_approval' ||
-    urgency === 'HIGH' ||
-    email.action_tag === 'escalate'
+    (email.urgency_score ?? 0) >= 4 ||
+    email.action_tag === 'flag_VIP'
   );
 };
 
 const priorityScore = (email: ScopedEmail): number => {
-  const urgency = (email.urgency || '').toUpperCase();
-  let score = 0;
+  let score = (email.urgency_score ?? 1) * 10;
   if (email.status === 'pending_approval') score += 100;
-  if (urgency === 'HIGH') score += 50;
-  if (email.action_tag === 'escalate') score += 30;
-  if (urgency === 'MEDIUM') score += 15;
+  if (email.action_tag === 'flag_VIP') score += 40;
+  if (email.action_tag === 'auto_draft') score += 20;
   return score;
 };
 
@@ -117,7 +114,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!session) {
+    if (!session && !isSafeFailMode) {
       setEmails([]);
       setSelectedEmailId(null);
       return;
@@ -127,7 +124,7 @@ export function App() {
       const scopedMocks: ScopedEmail[] = sortByAttention(
         mockEmails.map((m) => ({
           ...m,
-          recipient_email: userEmail,
+          recipient_email: userEmail || 'demo@mailos.ai',
         }))
       );
       setEmails(scopedMocks);
@@ -179,21 +176,21 @@ export function App() {
   }, [emails, activeFilter, quickAttentionEmails]);
 
   const handleSimulateBatch = async () => {
-    if (!userEmail) return;
+    const activeEmail = userEmail || 'demo@mailos.ai';
     setSimulatingBatch(true);
     setStatusBanner(null);
 
     const sampleIncoming = [
       {
         message_id: `sim-${Date.now()}-1`,
-        recipient_email: userEmail,
+        recipient_email: activeEmail,
         sender: 'billing@cloudinfra.io',
         subject: 'Invoice #INV-9042 Overdue — Production Cluster Suspension Notice',
         body: 'Hi Team, Invoice #INV-9042 for $1,420.00 is 5 days past due. Please confirm payment today to avoid interruption.',
       },
       {
         message_id: `sim-${Date.now()}-2`,
-        recipient_email: userEmail,
+        recipient_email: activeEmail,
         sender: 'priya.sharma@enterprise-client.com',
         subject: 'Enterprise Renewal & Seat Expansion (120 Seats)',
         body: 'Hello, we are ready to renew our annual contract and add 40 seats starting next month. Can you send the updated quote?',
@@ -205,19 +202,19 @@ export function App() {
         const fallbackRows: ScopedEmail[] = sampleIncoming.map((item, idx) => ({
           id: `mock-${Date.now()}-${idx}`,
           created_at: new Date().toISOString(),
-          recipient_email: userEmail,
+          recipient_email: activeEmail,
           sender: item.sender,
           subject: item.subject,
           body: item.body,
           category: idx === 0 ? 'Billing' : 'Sales',
-          urgency: idx === 0 ? 'HIGH' : 'MEDIUM',
-          action_tag: idx === 0 ? 'escalate' : 'auto_draft',
+          urgency_score: idx === 0 ? 5 : 4,
+          action_tag: idx === 0 ? 'flag_VIP' : 'auto_draft',
           status: 'pending_approval',
-          ai_summary:
+          summary:
             idx === 0
               ? 'Overdue production invoice requiring immediate billing escalation.'
               : 'High-value enterprise renewal and seat expansion request.',
-          draft_reply:
+          suggested_reply:
             idx === 0
               ? 'Hi Billing Team, thank you for the reminder. We are processing Invoice #INV-9042 today and will share confirmation shortly.'
               : 'Hi Priya, thank you for reaching out! We would be happy to prepare the updated quote for 120 seats and send it over today.',
@@ -225,7 +222,7 @@ export function App() {
             idx === 0
               ? { invoice: 'INV-9042', amount: '$1,420.00' }
               : { seats: 120, client: 'enterprise-client.com' },
-        })) as ScopedEmail[];
+        }));
         setEmails((prev) => sortByAttention([...fallbackRows, ...prev]));
         setSelectedEmailId(fallbackRows[0].id);
       } else {
@@ -268,25 +265,25 @@ export function App() {
             ? {
                 ...email,
                 status: newStatus,
-                draft_reply: editedReply ?? email.draft_reply,
+                suggested_reply: editedReply ?? email.suggested_reply,
               }
             : email
         )
       )
     );
 
-    if (isSafeFailMode) return;
+    if (isSafeFailMode || !userEmail) return;
 
     const updatePayload: Record<string, string> = { status: newStatus };
     if (editedReply !== undefined) {
-      updatePayload.draft_reply = editedReply;
+      updatePayload.suggested_reply = editedReply;
     }
 
     const { error } = await supabase
       .from('emails')
       .update(updatePayload)
       .eq('id', id)
-      .eq('recipient_email', userEmail!);
+      .eq('recipient_email', userEmail);
 
     if (error) {
       setStatusBanner(`Failed to update email status: ${error.message}`);
@@ -304,7 +301,7 @@ export function App() {
           sender: targetEmail.sender,
           subject: targetEmail.subject,
           category: targetEmail.category,
-          draft_reply: editedReply ?? targetEmail.draft_reply,
+          draft_reply: editedReply ?? targetEmail.suggested_reply,
         }),
       }).catch(() => {});
     }
@@ -313,6 +310,7 @@ export function App() {
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     setSession(null);
+    setIsSafeFailMode(false);
     setEmails([]);
     setSelectedEmailId(null);
   };
@@ -328,8 +326,10 @@ export function App() {
     );
   }
 
-  if (!session) {
-    return <LoginScreen />;
+  if (!session && !isSafeFailMode) {
+    return (
+      <LoginScreen onEnableOfflineDemo={() => setIsSafeFailMode(true)} />
+    );
   }
 
   const selectedEmail =
@@ -351,7 +351,9 @@ export function App() {
                 Autonomous Triage
               </span>
             </h1>
-            <p className="text-xs text-slate-400">{userEmail}</p>
+            <p className="text-xs text-slate-400">
+              {userEmail || 'Offline Safe-Fail Demo'}
+            </p>
           </div>
         </div>
 
@@ -505,8 +507,8 @@ export function App() {
           <div className="lg:col-span-5">
             <EmailQueue
               emails={filteredEmails}
-              selectedEmailId={selectedEmail?.id ?? null}
-              onSelectEmail={setSelectedEmailId}
+              selectedId={selectedEmail?.id ?? null}
+              onSelect={setSelectedEmailId}
             />
           </div>
 
