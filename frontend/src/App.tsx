@@ -220,7 +220,7 @@ export function App() {
           sender: item.sender,
           subject: item.subject,
           body: item.body,
-          category: idx === 0 ? 'Billing' : 'Sales',
+          category: idx === 0 ? 'Billing' : 'VIP_Client',
           urgency_score: idx === 0 ? 'CRITICAL' : 'HIGH',
           action_tag: idx === 0 ? 'flag_VIP' : 'auto_draft',
           status: 'pending_approval',
