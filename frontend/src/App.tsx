@@ -208,10 +208,9 @@ export function App() {
             idx === 0
               ? 'Hi Billing Team, we are processing Invoice #INV-9042 today and will share confirmation shortly.'
               : 'Hi Priya, we would be happy to prepare the updated quote for 120 seats today.',
-          extracted_entities:
-            idx === 0
-              ? { invoice: 'INV-9042', amount: '$1,420.00' }
-              : { seats: 120, client: 'enterprise-client.com' },
+          extracted_entities: (idx === 0
+         ? { invoice: 'INV-9042', amount: '$1,420.00' }
+         : { seats: 120, client: 'enterprise-client.com' }) as Record<string, string | number>,
         }));
         setEmails((prev) => sortByAttention([...fallbackRows, ...prev]));
         setSelectedEmailId(fallbackRows[0].id);
