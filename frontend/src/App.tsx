@@ -31,16 +31,30 @@ const APPROVED_LEDGER_URL =
   import.meta.env.VITE_APPROVED_LEDGER_URL ||
   'https://docs.google.com/spreadsheets/d/1ZRnm1eVjcOtARuFydWonX7ZO4f7357YijdV2G-9pvlk/edit?gid=0#gid=0';
 
+const urgencyRank = (urgency?: string): number => {
+  switch ((urgency || '').toUpperCase()) {
+    case 'CRITICAL':
+      return 4;
+    case 'HIGH':
+      return 3;
+    case 'MEDIUM':
+      return 2;
+    default:
+      return 1;
+  }
+};
+
 const isQuickAttention = (email: ScopedEmail): boolean => {
+  const rank = urgencyRank(email.urgency_score);
   return (
     email.status === 'pending_approval' ||
-    (email.urgency_score ?? 0) >= 4 ||
+    rank >= 3 ||
     email.action_tag === 'flag_VIP'
   );
 };
 
 const priorityScore = (email: ScopedEmail): number => {
-  let score = (email.urgency_score ?? 1) * 10;
+  let score = urgencyRank(email.urgency_score) * 15;
   if (email.status === 'pending_approval') score += 100;
   if (email.action_tag === 'flag_VIP') score += 40;
   if (email.action_tag === 'auto_draft') score += 20;
@@ -207,7 +221,7 @@ export function App() {
           subject: item.subject,
           body: item.body,
           category: idx === 0 ? 'Billing' : 'Sales',
-          urgency_score: idx === 0 ? 5 : 4,
+          urgency_score: idx === 0 ? 'CRITICAL' : 'HIGH',
           action_tag: idx === 0 ? 'flag_VIP' : 'auto_draft',
           status: 'pending_approval',
           summary:
@@ -508,7 +522,7 @@ export function App() {
             <EmailQueue
               emails={filteredEmails}
               selectedId={selectedEmail?.id ?? null}
-              onSelect={setSelectedEmailId}
+              onSelect={(email) => setSelectedEmailId(email.id)}
             />
           </div>
 
